@@ -132,7 +132,7 @@ export class ModelTasks {
                 } else {
                     const { code, message } = modelErrorInfo(error);
                     const pauseCode = code === "MODEL_VIDEO_CONNECTION_CHANGED" || code === "MODEL_LOCAL_VIDEO_CONNECTION_UNVERIFIED" ? code : "MODEL_TASK_PAUSED";
-                    await save(record.remote && code !== "MODEL_TASK_FAILED" ? { status: "paused", code: pauseCode, message: undefined } : { status: "failed", code, message, ...(request && { upstream }) });
+                    await save(record.remote && code !== "MODEL_TASK_FAILED" ? { status: "paused", code: pauseCode, message: code === "MODEL_TASK_PAUSED" ? message : undefined } : { status: "failed", code, message, ...(request && { upstream }) });
                 }
             }
         };

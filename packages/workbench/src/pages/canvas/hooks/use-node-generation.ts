@@ -371,6 +371,13 @@ export function useNodeGeneration(session: CanvasSession, { setDialogNodeId, cap
             const commitCanvas = (ops: CanvasDocumentOp[], nodeIds?: string[]) => commitHostTransaction(commandContext.canvas!, ops, nodeIds ? { selection: { nodeIds, connectionId: null } } : undefined);
             const sourceNode = nodesRef.current.find((node) => node.id === nodeId);
             if (!sourceNode) throw new PluginError("PLUGIN_NOT_FOUND");
+            // Aborting the previous local request cannot undo an already submitted video order.
+            if (mode === "video") {
+                if (generationRequestsRef.current.has(nodeId)) throw new ModelExecutionError("MODEL_TASK_CONFLICT", "该节点正在生成，请勿重复提交视频。");
+                if (sourceNode.type === CanvasNodeType.Video && (sourceNode.metadata?.webVideoTask || sourceNode.metadata?.tasks?.length)) {
+                    throw new ModelExecutionError("MODEL_TASK_PAUSED", "该节点已有视频任务，请恢复原任务，勿重复提交。");
+                }
+            }
             const definition = getNodeDefinition(sourceNode.type);
             if ((definition?.useBuiltinPanel && definition.useBuiltinPanel.mode !== mode) || sourceNode.type === CanvasNodeType.Group) throw new PluginError("PLUGIN_OPERATION_FAILED");
             const generationConfig = buildGenerationConfig(effectiveConfig, sourceNode, mode);
