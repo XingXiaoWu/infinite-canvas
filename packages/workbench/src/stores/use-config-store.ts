@@ -55,15 +55,15 @@ export type AiConfig = {
 
 export const CONFIG_STORE_KEY = "infinite-canvas-v1:ai_config_store";
 const GROUP_MODEL_SEPARATOR = "::";
-const OPENAI_BASE_URL = "https://api.openai.com";
+const DEFAULT_CHANNEL_BASE_URL = "https://canvas.waibibabu.online/newapi";
 export const LOCAL_PROXY_PACKAGE = "@basketikun/canvas-proxy";
 export const DEFAULT_LOCAL_PROXY_URL = "http://127.0.0.1:23210";
 
 export const defaultConfig: AiConfig = {
     channelMode: "local",
-    baseUrl: OPENAI_BASE_URL,
+    baseUrl: DEFAULT_CHANNEL_BASE_URL,
     apiKey: "",
-    channels: [{ id: "default", name: "默认渠道", baseUrl: "", groups: [] }],
+    channels: [createModelChannel({ id: "default", name: "默认渠道" })],
     model: "",
     imageModel: "",
     videoModel: "",
@@ -214,7 +214,7 @@ export function createModelGroup({ id = nanoid(), name = "新分组", apiKey = "
     return { id, name, apiKey, hasApiKey, models: normalizeChannelModels(models) };
 }
 
-export function createModelChannel({ id = nanoid(), name = "新渠道", baseUrl = "", groups = [] }: Partial<ModelChannel> = {}): ModelChannel {
+export function createModelChannel({ id = nanoid(), name = "新渠道", baseUrl = DEFAULT_CHANNEL_BASE_URL, groups = [] }: Partial<ModelChannel> = {}): ModelChannel {
     return { id, name, baseUrl, groups: groups.map(createModelGroup) };
 }
 
