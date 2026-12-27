@@ -1,8 +1,9 @@
-import { readPluginClientFiles, readPluginPackage, PluginError, type InstalledPlugin, type PluginInstall } from "@infinite-canvas/shared/plugins";
+import { pluginIdFromName, readPluginClientFiles, readPluginPackage, PluginError, type InstalledPlugin, type PluginInstall } from "@infinite-canvas/shared/plugins";
 import { plugins } from "@workbench/services/plugins/runtime";
 import { storage } from "@workbench/services/storage/runtime";
 import { usePluginStore } from "@workbench/stores/use-plugin-store";
 import { activatePlugin, deactivatePlugin, setPluginStatus } from "./runtime";
+import { installPreinstalledPlugin, isPreinstalled, syncPreinstalledPlugins, type PreinstalledPlugin } from "./preinstalled";
 import { developmentFilesBase } from "./client-files";
 import { APP_VERSION } from "@workbench/constant/env";
 
@@ -84,9 +85,10 @@ async function settle(id: string) {
     if (usePluginStore.getState().states[id]?.status === "failed") throw new PluginError("PLUGIN_LOAD_FAILED");
 }
 
-export function refreshPlugins() {
+export function refreshPlugins(preinstall = false) {
     const run = queue.then(async () => {
-        const installed = await plugins.list();
+        let installed = await plugins.list();
+        if (preinstall && !recovery && await syncPreinstalledPlugins(installed, development)) installed = await plugins.list();
         const records = [...installed, ...[...development.values()].filter((item) => !installed.some((record) => idOf(record) === idOf(item)))].map((record) => recovery && !resumed.has(idOf(record)) ? { ...record, startupSkipped: true } : record);
         usePluginStore.setState({ plugins: records });
         reconcile(records);
@@ -132,7 +134,7 @@ export function ensurePluginsLoaded() {
                 }
             } catch (error) { console.error("[plugins] development discovery failed", error); }
         }
-        await refreshPlugins();
+        await refreshPlugins(true);
     })().catch((error) => { startup = undefined; throw error; });
 }
 
@@ -167,6 +169,14 @@ export async function installPluginPackage(bytes: Uint8Array, signal?: AbortSign
     return installFrom(name, signal, (active) => plugins.installPackage(bytes, active));
 }
 
+export function restorePreinstalledPlugin(plugin: PreinstalledPlugin) {
+    return installFrom(plugin.name, undefined, async (signal) => {
+        const id = pluginIdFromName(plugin.name);
+        if (development.has(id) || (await plugins.list()).some((record) => idOf(record) === id)) throw new PluginError("PLUGIN_INACTIVE");
+        return installPreinstalledPlugin(plugin, signal);
+    });
+}
+
 export async function setPluginEnabled(record: InstalledPlugin, enabled: boolean) {
     const id = idOf(record);
     resumed.add(id);
@@ -184,8 +194,9 @@ export async function setPluginEnabled(record: InstalledPlugin, enabled: boolean
 }
 
 export async function uninstallPlugin(id: string) {
-    const name = usePluginStore.getState().plugins.find((item) => idOf(item) === id)?.package.name;
-    if (name) installations.get(name)?.abort(new PluginError("PLUGIN_INACTIVE"));
+    const record = usePluginStore.getState().plugins.find((item) => idOf(item) === id);
+    if (record) installations.get(record.package.name)?.abort(new PluginError("PLUGIN_INACTIVE"));
+    if (record && isPreinstalled(record)) await storage.pluginData("plugin-manager").setItem(`preinstalled-${id}`, true);
     await plugins.remove(id);
     await refreshPlugins();
 }

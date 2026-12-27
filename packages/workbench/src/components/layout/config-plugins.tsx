@@ -8,8 +8,9 @@ import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
 import { Switch } from "@infinite-canvas/plugin-sdk/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@infinite-canvas/plugin-sdk/ui/tabs";
 import { ArrowLeft, ChevronRight, Copy, Download, Puzzle, RefreshCw, Settings2, Trash2, Upload } from "lucide-react";
-import { DEFAULT_PLUGIN_REGISTRY, PLUGIN_PACKAGE_MAX_BYTES, pluginDisplayVersion, getPluginErrorMessage, PluginError, pluginErrorMessages, type InstalledPlugin } from "@infinite-canvas/shared/plugins";
-import { installPlugin, installPluginPackage, refreshPlugins, reloadDevelopmentPlugin, setPluginEnabled, uninstallPlugin } from "@workbench/lib/plugins/manager";
+import { DEFAULT_PLUGIN_REGISTRY, PLUGIN_PACKAGE_MAX_BYTES, pluginDisplayVersion, pluginIdFromName, getPluginErrorMessage, PluginError, pluginErrorMessages, type InstalledPlugin } from "@infinite-canvas/shared/plugins";
+import { installPlugin, installPluginPackage, refreshPlugins, reloadDevelopmentPlugin, restorePreinstalledPlugin, setPluginEnabled, uninstallPlugin } from "@workbench/lib/plugins/manager";
+import { isPreinstalled, preinstalledPlugins } from "@workbench/lib/plugins/preinstalled";
 import { plugins as adapter } from "@workbench/services/plugins/runtime";
 import { network } from "@workbench/services/network/runtime";
 import { useCopyText } from "@workbench/hooks/use-copy-text";
@@ -25,6 +26,7 @@ import { SpotlightCard } from "@workbench/components/ui/react-bits";
 export function ConfigPlugins({ signal }: { signal: AbortSignal }) {
     usePluginStore((state) => state.revision);
     const plugins = usePluginStore((state) => state.plugins);
+    const missing = preinstalledPlugins.filter((plugin) => !plugins.some((record) => record.package.infiniteCanvas.id === pluginIdFromName(plugin.name)));
     const states = usePluginStore((state) => state.states);
     const [spec, setSpec] = useState("");
     const [registry, setRegistry] = useState(DEFAULT_PLUGIN_REGISTRY);
@@ -85,7 +87,7 @@ export function ConfigPlugins({ signal }: { signal: AbortSignal }) {
             {import.meta.env.DEV && record.local ? <Button variant="ghost" size="icon-sm" aria-label="重新加载" title="重新加载" disabled={Boolean(busy[id])} onClick={() => void run(id, () => reloadDevelopmentPlugin(record), "插件已重新加载")}><RefreshCw className="size-4" /></Button> : null}
             {!detail && !record.local ? <>
                 {record.uploaded || record.package.version === "local" ? null : <Button variant="ghost" size="icon-sm" aria-label="更新" title="更新" disabled={Boolean(busy[id])} onClick={() => void run(id, () => installPlugin({ name: record.package.name, version: "latest" }), "插件已更新")}><RefreshCw className="size-4" /></Button>}
-                <AlertDialog><AlertDialogTrigger asChild><Button variant="ghost" size="icon-sm" className="text-destructive" aria-label="卸载" title="卸载" disabled={Boolean(busy[id])}><Trash2 className="size-4" /></Button></AlertDialogTrigger><AlertDialogContent><AlertDialogHeader><AlertDialogTitle>卸载插件？</AlertDialogTitle><AlertDialogDescription>已生成的内容会保留。</AlertDialogDescription></AlertDialogHeader><AlertDialogFooter><AlertDialogCancel>取消</AlertDialogCancel><AlertDialogAction onClick={() => void run(id, () => uninstallPlugin(id), "插件已卸载")}>卸载</AlertDialogAction></AlertDialogFooter></AlertDialogContent></AlertDialog>
+                <AlertDialog><AlertDialogTrigger asChild><Button variant="ghost" size="icon-sm" className="text-destructive" aria-label="卸载" title="卸载" disabled={Boolean(busy[id])}><Trash2 className="size-4" /></Button></AlertDialogTrigger><AlertDialogContent><AlertDialogHeader><AlertDialogTitle>卸载插件？</AlertDialogTitle><AlertDialogDescription>已生成的内容会保留。{isPreinstalled(record) && "卸载后不会自动重装，可在「我的插件」中恢复预装版本。"}</AlertDialogDescription></AlertDialogHeader><AlertDialogFooter><AlertDialogCancel>取消</AlertDialogCancel><AlertDialogAction onClick={() => void run(id, () => uninstallPlugin(id), "插件已卸载")}>卸载</AlertDialogAction></AlertDialogFooter></AlertDialogContent></AlertDialog>
             </> : null}
         </div>;
     };
@@ -138,7 +140,17 @@ export function ConfigPlugins({ signal }: { signal: AbortSignal }) {
             {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
             <TabsContent value="mine">
         <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,320px),1fr))] gap-4">
-            {plugins.length ? plugins.map((record) => {
+            {missing.map((plugin) => {
+                const id = pluginIdFromName(plugin.name);
+                return <div key={id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-dashed border-current/15 p-5">
+                    <div>
+                        <p className="m-0 font-medium">{plugin.title}</p>
+                        <p className="m-0 text-xs text-muted-foreground">预装版本 {plugin.version} · 未安装</p>
+                    </div>
+                    <Button variant="outline" size="sm" disabled={Boolean(busy[id])} onClick={() => void run(id, () => restorePreinstalledPlugin(plugin), "预装插件已恢复")}>恢复预装插件</Button>
+                </div>;
+            })}
+            {plugins.length || missing.length ? plugins.map((record) => {
                 const { infiniteCanvas: manifest } = record.package;
                 return <SpotlightCard key={manifest.id} className="flex min-w-0 flex-col rounded-xl border border-current/10 transition-[transform,background-color] duration-200 hover:-translate-y-0.5 hover:bg-current/[0.03]">
                     <button type="button" aria-label={`查看${manifest.name}详情`} className="group flex flex-1 cursor-pointer flex-col gap-3 px-5 pb-3 pt-5 text-left focus-visible:outline-2 focus-visible:-outline-offset-2" onClick={() => { setSelectedId(manifest.id); setActiveTab("details"); setError(null); }}>
@@ -146,7 +158,7 @@ export function ConfigPlugins({ signal }: { signal: AbortSignal }) {
                             <span className="grid size-11 shrink-0 place-items-center rounded-lg border border-current/10 bg-current/5 [&_img]:size-6 [&_svg]:size-6"><PluginIcon record={record} /></span>
                             <span className="flex min-w-0 flex-1 flex-col">
                                 <span className="truncate font-medium">{manifest.name}</span>
-                                <span className="truncate text-xs opacity-50">{[pluginDisplayVersion(record.package), record.package.author, record.local ? "开发中" : undefined, states[manifest.id]?.status === "starting" ? "正在启动…" : undefined].filter(Boolean).join(" · ")}</span>
+                                <span className="truncate text-xs opacity-50">{[pluginDisplayVersion(record.package), record.package.author, record.local ? "开发中" : isPreinstalled(record) ? "预装" : undefined, states[manifest.id]?.status === "starting" ? "正在启动…" : undefined].filter(Boolean).join(" · ")}</span>
                             </span>
                             <ChevronRight className="size-4 shrink-0 opacity-30 transition group-hover:translate-x-0.5 group-hover:opacity-60" />
                         </div>
