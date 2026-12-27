@@ -24,13 +24,15 @@ const sync = async () => syncPreinstalledPlugins(await adapter.list(), new Map()
 
 test.beforeEach(() => storage.pluginData("plugin-manager").clear());
 
-test("预装小笼包只写入一次，卸载后不重装，恢复时注册真实图片和视频脚本", async (t) => {
+test("预装歪比巴卜只写入一次，卸载后不重装，恢复时注册真实图片和视频脚本", async (t) => {
     const { restorePreinstalledPlugin, uninstallPlugin } = await import("../src/lib/plugins/manager");
     const { pluginRegistry, workspaceBinding } = await import("../src/lib/plugins/registry");
     assert.equal(await sync(), true);
     const [first] = await adapter.list();
     assert.equal(first.enabled, true);
     assert.equal(first.package.version, plugin.version);
+    assert.equal(plugin.title, "歪比巴卜");
+    assert.equal(first.package.infiniteCanvas.name, "歪比巴卜 · New API · 图片与视频");
     assert.equal(await sync(), false);
     assert.equal((await adapter.list())[0].clientFiles?.generation, first.clientFiles?.generation);
     const source = await adapter.source("xiaolongbao", plugin.version);
