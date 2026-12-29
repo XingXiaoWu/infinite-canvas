@@ -107,7 +107,7 @@ export async function readWebVideoTaskResult(session: CanvasSession, binding: Ca
             if (await videoChannelFingerprint(config, model, runId) !== original) throw new ModelExecutionError("MODEL_VIDEO_CONNECTION_CHANGED");
             if (getModelConfigIssue(config, model, undefined, scriptId)) throw new ModelExecutionError("MODEL_CONFIG_MISSING");
             return config;
-        }, binding, { signal: observing });
+        }, binding, { signal: observing, pollImmediately: options?.originalFingerprint === undefined });
         observing.throwIfAborted();
         const source = await resolveGeneratedVideo(result, observing);
         await session.commitMediaResult(source, observing, apply, { onAccepted: () => { accepted = true; options?.onAccepted?.(); } });

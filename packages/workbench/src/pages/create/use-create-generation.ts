@@ -201,14 +201,14 @@ export function useCreateGeneration(records: RecordsApi, pageSignal: { current: 
                         const next = buildVideoConfig({ ...useConfigStore.getState().config, ...log.config }, log.task!.model);
                         if (await videoChannelFingerprint(next, log.task!.model, log.generationId) !== log.task!.channelFingerprint) throw new ModelExecutionError("MODEL_VIDEO_CONNECTION_CHANGED");
                         return next;
-                    }, log.task!, { signal }));
+                    }, log.task!, { signal, pollImmediately: !justSubmitted }));
                 savingVideoResults.add(log.id);
                 received = true;
                 delivery = makeVideoDelivery(log, { status: "success", video: await prepareVideoResult(log.generationId, result, log.createdAt) });
             } catch (error) {
                 if (signal.aborted && !received) return false;
                 const pending = Boolean(log.task && !isVideoTaskFailed(error)) || Boolean(log.taskId && (received || isLocalVideoPending(error)));
-                const detail = error instanceof ModelExecutionError ? error.message : "视频生成未完成，请检查生成设置后重试。";
+                const detail = error instanceof ModelExecutionError ? error.message : "视频暂未完成，已保留原任务。请点击“查询原任务”继续查询，不要重新提交。";
                 delivery = makeVideoDelivery(log, pending ? { status: "waiting", error: detail } : { status: "failed", error: detail });
             }
             const persisted = await deliverVideo(log, delivery);
@@ -279,7 +279,7 @@ export function useCreateGeneration(records: RecordsApi, pageSignal: { current: 
             } catch (error) {
                 if (signal?.aborted) return;
                 const pending = models.tasks && isLocalVideoPending(error);
-                const detail = error instanceof ModelExecutionError ? error.message : "视频生成未完成，请检查生成设置后重试。";
+                const detail = error instanceof ModelExecutionError ? error.message : "视频暂未完成，已保留原任务。请点击“查询原任务”继续查询，不要重新提交。";
                 await deliverVideo(log, makeVideoDelivery(log, pending ? { status: "waiting", error: detail } : { status: "failed", error: detail }));
                 toast.error(detail, workbenchMessageOptions.error);
                 return;
@@ -290,7 +290,10 @@ export function useCreateGeneration(records: RecordsApi, pageSignal: { current: 
                 log.task = remote;
                 records.update(log.id, (current) => current.kind === "video" ? { ...current, task: remote } : current);
             }
-            if (!task.result) submittingRecords.delete(log.id);
+            if (!task.result) {
+                submittingRecords.delete(log.id);
+                toast.success("视频任务已提交，生成完成后会自动获取", workbenchMessageOptions.success);
+            }
             await pollVideoLog(log, true, task.result);
         } catch (error) {
             if (!pageSignal.current.signal.aborted) {
