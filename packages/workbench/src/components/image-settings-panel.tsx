@@ -2,6 +2,7 @@ import { generationLevelLabels } from "@workbench/constant/labels";
 import { type ReactNode, useState } from "react";
 import { Switch } from "@infinite-canvas/plugin-sdk/ui/switch";
 
+import { useModelOptionsRefresh } from "@workbench/hooks/use-model-options-refresh";
 import { type CanvasTheme } from "@workbench/lib/canvas-theme";
 import { FadeContent, OptionHighlightGroup, OptionHighlightItem } from "@workbench/components/ui/react-bits";
 import { normalizeGenerationOptions, visibleOptions } from "@workbench/lib/generation-options";
@@ -41,6 +42,7 @@ export function ImageSettingsPanel({ config, onConfigChange, onConfigPatch, them
     const count = Math.max(1, Math.floor(Math.abs(Number(config.count)) || 1));
     const activeSize = config.size || "auto";
     const transparentBackground = config.background === "transparent";
+    const { loading, notice } = useModelOptionsRefresh(config);
     const { limits } = config;
     const selectedScale = limits?.resolutions ? config.imageScale! : inferMediaScale(activeSize, config.imageScale);
     const selectedRatio = fixedRatio ?? inferMediaRatio(activeSize);
@@ -93,6 +95,7 @@ export function ImageSettingsPanel({ config, onConfigChange, onConfigPatch, them
         applyPatch({ size: nextSize, imageScale: inferMediaScale(nextSize) });
     };
 
+    if (loading) return <div role="status" className="text-sm" style={{ color: theme.node.muted }}>正在获取模型参数…</div>;
     if (limits?.error) return <div role="alert" className="text-sm" style={{ color: theme.node.text }}>{limits.error}</div>;
     return (
         <FadeContent
@@ -107,6 +110,7 @@ export function ImageSettingsPanel({ config, onConfigChange, onConfigPatch, them
             }}
         >
             {showTitle ? <div className="text-lg font-semibold">图像设置</div> : null}
+            {notice && <div role="status" className="text-sm" style={{ color: theme.node.muted }}>{notice}</div>}
             <div className="space-y-2.5">
                 <SettingTitle color={theme.node.muted}>质量</SettingTitle>
                 <OptionHighlightGroup className="grid grid-cols-3 gap-1 @min-[22rem]:grid-cols-6">

@@ -2,6 +2,7 @@ import { type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNo
 import { Slider } from "radix-ui";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@infinite-canvas/plugin-sdk/ui/tooltip";
 
+import { useModelOptionsRefresh } from "@workbench/hooks/use-model-options-refresh";
 import { type CanvasTheme } from "@workbench/lib/canvas-theme";
 import { FadeContent, OptionHighlightGroup, OptionHighlightItem } from "@workbench/components/ui/react-bits";
 import { normalizeGenerationOptions, visibleOptions } from "@workbench/lib/generation-options";
@@ -32,6 +33,7 @@ type VideoSettingsPanelProps = {
 };
 
 export function VideoSettingsPanel({ config, onConfigChange, theme, showTitle = true, className = "w-[320px] space-y-4 rounded-2xl px-1 py-0.5" }: VideoSettingsPanelProps) {
+    const { loading, notice } = useModelOptionsRefresh(config);
     const { limits } = config;
     const seconds = Number(limits?.seconds ? config.videoSeconds : clampVideoSeconds(config.videoSeconds || "6"));
     const videoMode = normalizeVideoModeValue(config.videoMode);
@@ -55,9 +57,11 @@ export function VideoSettingsPanel({ config, onConfigChange, theme, showTitle = 
         }
     };
 
+    if (loading) return <div role="status" className="text-sm" style={{ color: theme.node.muted }}>正在获取模型参数…</div>;
     return (
         <FadeContent y={4} duration={0.18} className={className} style={{ color: theme.node.text }} onMouseDown={(event) => event.stopPropagation()}>
             {showTitle ? <div className="text-lg font-semibold">视频设置</div> : null}
+            {notice && <div role="status" className="text-sm" style={{ color: theme.node.muted }}>{notice}</div>}
             {limits?.error ? <div role="alert" className="text-sm">{limits.error}</div> : <>
             <SettingGroup title="清晰度" color={theme.node.muted}>
                 <OptionHighlightGroup className="grid grid-cols-4 gap-1">
