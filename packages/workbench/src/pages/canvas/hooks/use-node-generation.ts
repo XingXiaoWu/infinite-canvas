@@ -1,4 +1,5 @@
-import { computeMediaSize, inferMediaScale } from "@workbench/lib/media-size";
+import { requireGenerationConfig } from "@workbench/lib/model-generation-options";
+import { inferMediaScale } from "@workbench/lib/media-size";
 import { commitHostTransaction } from "@workbench/lib/canvas/host-transaction";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { toast } from "sonner";
@@ -380,7 +381,7 @@ export function useNodeGeneration(session: CanvasSession, { setDialogNodeId, cap
             }
             const definition = getNodeDefinition(sourceNode.type);
             if ((definition?.useBuiltinPanel && definition.useBuiltinPanel.mode !== mode) || sourceNode.type === CanvasNodeType.Group) throw new PluginError("PLUGIN_OPERATION_FAILED");
-            const generationConfig = buildGenerationConfig(effectiveConfig, sourceNode, mode);
+            let generationConfig = buildGenerationConfig(effectiveConfig, sourceNode, mode);
             if (!isAiConfigReady(generationConfig, generationConfig.model)) {
                 openConfigDialog(true, "builtin:channels", generationConfig.model);
                 throw new ModelExecutionError("MODEL_CONFIG_MISSING");
@@ -395,10 +396,9 @@ export function useNodeGeneration(session: CanvasSession, { setDialogNodeId, cap
                 if (!scene) throw new PluginError("PLUGIN_OPERATION_FAILED");
                 const fullPrompt = (builtinPanel.promptPrefix || "") + scene;
                 const fixedRatio = builtinPanel.imageAspectRatio;
-                const scale = inferMediaScale(generationConfig.size, generationConfig.imageScale);
-                const resolvedScale = scale === "auto" ? "2k" : scale;
-                const imageConfig = fixedRatio ? { ...generationConfig, size: computeMediaSize(resolvedScale, fixedRatio), imageScale: resolvedScale } : generationConfig;
                 const context = buildNodeGenerationContext(nodeId, nodesRef.current, connectionsRef.current, fullPrompt, commandContext.scope);
+                const refs = context.referenceImages.filter((image) => image.id !== nodeId);
+                const imageConfig = requireGenerationConfig(generationConfig, "image", context.prompt, refs.length, 0, fixedRatio);
                 setRunningNodeId(nodeId);
                 const controller = startGenerationRequest(nodeId, nodeId, nodeId, new AbortController(), context.signal);
                 generationRequestsRef.current.get(nodeId)!.mediaTarget = { type: sourceNode.type, revision: session.getSnapshot().revision };
@@ -406,7 +406,6 @@ export function useNodeGeneration(session: CanvasSession, { setDialogNodeId, cap
                 try {
                     clearNodeErrorDebug(projectId, nodeId);
                     await commitCanvas([{ type: "update_node", id: nodeId, metadata: { mediaKind: "image", prompt: scene, status: NODE_STATUS_LOADING, errorDetails: undefined } }]);
-                    const refs = context.referenceImages.filter((image) => image.id !== nodeId);
                     const options = task.options(nodeId, nodeId, controller.signal);
                     const image = refs.length
                         ? await requestEdit({ ...imageConfig, count: "1" }, context.prompt, refs, options).then((items) => items[0])
@@ -490,6 +489,7 @@ export function useNodeGeneration(session: CanvasSession, { setDialogNodeId, cap
                             : editingImportedImage
                                 ? sourceImageRef
                                 : savedSourceImages;
+                    generationConfig = requireGenerationConfig(generationConfig, "image", effectivePrompt, referenceImages.length);
                     const generationType = referenceImages.length ? ("edit" as const) : ("generation" as const);
                     const generationMetadata = buildImageGenerationMetadata(generationType, generationConfig, count, referenceImages, imageEditMode);
                     const imageConfig = NODE_DEFAULT_SIZE[CanvasNodeType.Image];
@@ -607,6 +607,7 @@ export function useNodeGeneration(session: CanvasSession, { setDialogNodeId, cap
                 }
 
                 if (mode === "video") {
+                    generationConfig = requireGenerationConfig(generationConfig, "video", effectivePrompt, generationContext.imageCount, generationContext.videoCount + generationContext.audioCount);
                     const metadata = {
                         webVideoSubmissionId, webVideoTask: undefined, model: generationConfig.model, size: generationConfig.size,
                         seconds: generationConfig.videoSeconds, vquality: generationConfig.vquality, generateAudio: generationConfig.videoGenerateAudio,
@@ -808,7 +809,7 @@ export function useNodeGeneration(session: CanvasSession, { setDialogNodeId, cap
             const savedImageEditMode = savedImageMetadata?.imageEditMode;
             const usesSavedEditReferences = Boolean(savedImageEditMode);
             const hasSavedImageMetadata = Boolean(savedImageMetadata?.generationType);
-            const generationConfig =
+            let generationConfig =
                 hasSavedImageMetadata && savedImageMetadata
                     ? {
                           ...effectiveConfig,
@@ -832,6 +833,12 @@ export function useNodeGeneration(session: CanvasSession, { setDialogNodeId, cap
             const retryImages = node.type === CanvasNodeType.Image
                 ? (usesSavedEditReferences ? (saved?.images ?? []) : upstreamImages)
                 : (saved?.images ?? upstreamImages);
+            if (node.type === CanvasNodeType.Video) {
+                const otherMedia = (saved?.videos.length ?? context?.videoCount ?? 0) + (saved?.audios.length ?? context?.audioCount ?? 0);
+                generationConfig = requireGenerationConfig(generationConfig, "video", prompt, retryImages.length, otherMedia);
+            } else if (node.type === CanvasNodeType.Image) {
+                generationConfig = requireGenerationConfig(generationConfig, "image", prompt, retryImages.length);
+            }
             const useReferenceImages = node.type === CanvasNodeType.Image
                 ? (usesSavedEditReferences || retryImages.length > 0)
                 : Boolean(retryImages.length);
@@ -907,7 +914,7 @@ export function useNodeGeneration(session: CanvasSession, { setDialogNodeId, cap
                               imageEditMode: savedImageEditMode,
                               model: generationConfig.model,
                               size: generationConfig.size,
-                              imageScale: inferMediaScale(generationConfig.size || "auto", generationConfig.imageScale),
+                              imageScale: generationConfig.imageScale || inferMediaScale(generationConfig.size || "auto"),
                               quality: generationConfig.quality,
                               ...(generationConfig.background ? { background: generationConfig.background } : {}),
                               count: savedImageMetadata?.count || 1,

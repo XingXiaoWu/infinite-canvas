@@ -1,3 +1,4 @@
+import { createGenerationConfig } from "@workbench/lib/model-generation-options";
 import { CheckCircle2, Clock3, Image as ImageIcon, LoaderCircle, Music, SlidersHorizontal, Video, XCircle } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
@@ -10,7 +11,7 @@ import { ModelPicker } from "@workbench/components/model-picker";
 import { VideoSettingsPanel, videoResolutionLabel, videoSecondsLabel, videoSizeLabel } from "@workbench/components/video-settings-panel";
 import { audioFormatLabel, audioSpeedLabel, audioVoiceLabel } from "@workbench/lib/audio-generation";
 import { canvasThemes } from "@workbench/lib/canvas-theme";
-import { selectableModelsByCapability, useConfigStore, type AiConfig } from "@workbench/stores/use-config-store";
+import { findGroupModel, selectableModelsByCapability, useConfigStore, type AiConfig } from "@workbench/stores/use-config-store";
 import { clampVideoSeconds, computeMediaSize, computeVideoSize, inferMediaRatio, inferMediaScale, normalizeMediaScale } from "@workbench/lib/media-size";
 import { useThemeStore } from "@workbench/stores/use-theme-store";
 import type { CreateAgentItem } from "@workbench/services/create/agent-logs";
@@ -49,15 +50,16 @@ function draftValues(kind: GenerationKind | null, input: unknown, config: AiConf
         else if (kind === "video") values.videoModel = model;
         else values.audioModel = model;
     }
+    const limited = findGroupModel(config, values[kindMeta[kind].modelKey] || config[kindMeta[kind].modelKey] || config.model)?.model?.generationOptions?.type === kind;
     if (kind === "image") {
         if (typeof raw.quality === "string" && raw.quality) values.quality = raw.quality;
-        const scale = typeof raw.scale === "string" && raw.scale ? normalizeMediaScale(raw.scale) : undefined;
+        const scale = typeof raw.scale === "string" && raw.scale ? (limited ? raw.scale : normalizeMediaScale(raw.scale)) : undefined;
         const ratio = typeof raw.ratio === "string" && raw.ratio ? raw.ratio : undefined;
         if (scale) values.imageScale = scale;
         if (ratio) {
             const effectiveScale = scale ?? inferMediaScale(config.size || "auto", config.imageScale);
             values.imageScale = effectiveScale;
-            values.size = computeMediaSize(effectiveScale, ratio);
+            values.size = limited ? ratio : computeMediaSize(effectiveScale, ratio);
         } else if (scale) {
             values.size = computeMediaSize(scale, inferMediaRatio(config.size || "auto"));
         }
@@ -65,8 +67,8 @@ function draftValues(kind: GenerationKind | null, input: unknown, config: AiConf
     } else if (kind === "video") {
         const resolution = typeof raw.resolution === "string" ? raw.resolution : undefined;
         if (resolution) values.vquality = resolution;
-        if (typeof raw.ratio === "string" && raw.ratio) values.videoSize = computeVideoSize(resolution ?? "720", raw.ratio);
-        if (typeof raw.seconds === "number" && Number.isFinite(raw.seconds)) values.videoSeconds = clampVideoSeconds(String(raw.seconds));
+        if (typeof raw.ratio === "string" && raw.ratio) values.videoSize = limited ? raw.ratio : computeVideoSize(resolution ?? "720", raw.ratio);
+        if (typeof raw.seconds === "number" && Number.isFinite(raw.seconds)) values.videoSeconds = limited ? String(raw.seconds) : clampVideoSeconds(String(raw.seconds));
         if (typeof raw.generateAudio === "boolean") values.videoGenerateAudio = String(raw.generateAudio);
         if (typeof raw.watermark === "boolean") values.videoWatermark = String(raw.watermark);
         if (raw.mode === "frames" || raw.mode === "reference") values.videoMode = raw.mode;
@@ -105,8 +107,9 @@ export function CreateAgentGenerationCard({ item, config, log, actions, onConfir
     const [busy, setBusy] = useState(false);
     if (!kind) return null;
     const meta = kindMeta[kind];
-    const panelConfig = { ...config, ...values };
     const prompt = readPrompt(item.input);
+    const panelConfig = createGenerationConfig({ ...config, ...values }, kind, prompt, item.references?.length ?? 0);
+    const error = panelConfig.limits?.error;
     // 有生成记录时以记录状态为准，避免旧会话快照把已生成的卡片显示成「失败」或一直「生成中」。
     const displayStatus = log ? (log.status === "success" ? "done" : log.status === "failed" || log.status === "interrupted" ? "failed" : "generating") : item.status;
     const status = statusMeta[displayStatus];
@@ -140,6 +143,7 @@ export function CreateAgentGenerationCard({ item, config, log, actions, onConfir
                     </div>)}
                 </div> : null}
                 {compact ? (item.status === "rejected" ? <p className="text-xs text-muted-foreground">已拒绝这张生成卡片，等 Agent 调整后续操作。</p> : null) : <>
+                {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
                 <div className="flex flex-wrap items-center gap-2">
                     <ModelPicker config={config} value={panelConfig[meta.modelKey]} capability={meta.capability} className="max-w-[220px]"
                         onChange={(model) => update(meta.modelKey, model)} onMissingConfig={() => openConfigDialog(true, "builtin:channels")} />
@@ -147,7 +151,7 @@ export function CreateAgentGenerationCard({ item, config, log, actions, onConfir
                         <PopoverTrigger asChild>
                             <Button type="button" variant="outline" className="h-8 min-w-0 rounded-full px-3 font-normal">
                                 <SlidersHorizontal data-icon="inline-start" />
-                                <span className="truncate">{summary(kind, panelConfig)}</span>
+                                <span className="truncate">{error ? "调整参数" : summary(kind, panelConfig)}</span>
                             </Button>
                         </PopoverTrigger>
                         <PopoverContent align="start" side="top" collisionPadding={12} onOpenAutoFocus={(event) => event.preventDefault()}
@@ -159,7 +163,7 @@ export function CreateAgentGenerationCard({ item, config, log, actions, onConfir
                     </Popover>
                     <div className="ml-auto flex items-center gap-2">
                         <Button type="button" size="sm" variant="ghost" disabled={disabled} onClick={() => { if (!busy) onReject(); }}>拒绝</Button>
-                        <Button type="button" size="sm" disabled={disabled || !prompt} aria-busy={disabled} onClick={async () => {
+                        <Button type="button" size="sm" disabled={disabled || !prompt || Boolean(error)} aria-busy={disabled} onClick={async () => {
                             if (busy) return;
                             setBusy(true);
                             try { await onConfirm(values); } finally { setBusy(false); }

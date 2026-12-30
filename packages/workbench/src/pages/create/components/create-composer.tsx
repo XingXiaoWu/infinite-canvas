@@ -1,3 +1,4 @@
+import { createGenerationConfig } from "@workbench/lib/model-generation-options";
 import { BookOpen, FolderPlus, LoaderCircle, Plus, Send, SlidersHorizontal, Square, X } from "lucide-react";
 import { useId, useRef, useState, type ReactNode } from "react";
 import { AnimatePresence, LayoutGroup, motion } from "motion/react";
@@ -25,7 +26,7 @@ const createTypes = [["agent", "Agent 模式", "Agent"], ["image", "图片创作
 
 type UpdateAiConfig = <K extends Exclude<keyof AiConfig, "channels">>(key: K, value: AiConfig[K]) => unknown;
 
-export function CreateComposer({ type, onTypeChange, prompt, onPromptChange, references, running, config, updateConfig, onGenerate, onAddFiles, onRemoveReference, onPreviewReference, onOpenPrompts, onOpenAssets, openConfigDialog, onStop, inline = false }: {
+export function CreateComposer({ type, onTypeChange, prompt, onPromptChange, references, running, config: source, updateConfig, onGenerate, onAddFiles, onRemoveReference, onPreviewReference, onOpenPrompts, onOpenAssets, openConfigDialog, onStop, inline = false }: {
     type: CreateMode;
     onTypeChange: (type: CreateMode) => void;
     prompt: string;
@@ -49,7 +50,9 @@ export function CreateComposer({ type, onTypeChange, prompt, onPromptChange, ref
     const typeIndicatorId = useId();
     const [hoveredType, setHoveredType] = useState<CreateMode | null>(null);
     const theme = canvasThemes[useThemeStore((state) => state.theme)];
-    const disabled = !prompt || running;
+    const config = createGenerationConfig(source, type, prompt, references.length);
+    const error = config.limits?.error;
+    const disabled = !prompt || running || Boolean(error);
     const summary = type === "agent" ? "" : type === "image"
         ? `${imageSizeLabel(config.size, config.imageScale)} · ${Math.max(1, Math.min(10, Number(config.count) || 1))} 张`
         : type === "video"
@@ -103,12 +106,13 @@ export function CreateComposer({ type, onTypeChange, prompt, onPromptChange, ref
                         ))}
                     </TooltipProvider>
                 </div>
+                {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
                 <CreationPromptEditor
                     value={prompt}
                     references={references}
                     placeholder={type === "agent" ? "描述你想完成的任务，Agent 会先给出生成卡片，确认后再生成…" : type === "image" ? "描述画面主体、风格、构图、光线和用途，输入 @ 引用参考图…" : type === "video" ? "描述镜头运动、主体动作、场景氛围和画面风格，输入 @ 引用参考图…" : "描述要生成的声音内容、语气和用途，例如温暖自然的中文旁白…"}
                     onChange={onPromptChange}
-                    onSubmit={onGenerate}
+                    onSubmit={() => { if (!error) onGenerate(); }}
                 />
                 <div className="mt-1.5 flex items-center gap-1.5 sm:flex-wrap sm:gap-2">
                     <Select value={type} onValueChange={(value) => onTypeChange(value as CreateMode)}>
@@ -164,7 +168,7 @@ export function CreateComposer({ type, onTypeChange, prompt, onPromptChange, ref
                         <PopoverTrigger asChild>
                             <Button type="button" variant="outline" aria-label="生成参数" className="h-8 shrink-0 rounded-lg px-2.5 font-normal sm:px-3">
                                 <SlidersHorizontal data-icon="inline-start" />
-                                <span className="hidden truncate sm:inline">{summary}</span>
+                                <span className="hidden truncate sm:inline">{error ? "调整参数" : summary}</span>
                             </Button>
                         </PopoverTrigger>
                         <PopoverContent align="start" side="top" collisionPadding={12} onOpenAutoFocus={(event) => event.preventDefault()}

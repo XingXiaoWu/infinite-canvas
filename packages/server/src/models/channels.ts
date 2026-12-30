@@ -17,9 +17,10 @@ export async function saveChannels(storage: FsStorage, channels: ModelChannel[],
     return { channels: publicChannels(value) };
 }
 
-export async function findChannelGroup(storage: FsStorage, groupId: string) {
+export async function findChannelGroup(storage: FsStorage, groupId: string, channelId?: string) {
     const record = await storage.read<ModelChannel[]>("privateChannels", "channels");
     for (const channel of record?.value ?? []) {
+        if (channelId !== undefined && channel.id !== channelId) continue;
         const group = channel.groups.find((item) => item.id === groupId);
         if (group) return { channel, group };
     }

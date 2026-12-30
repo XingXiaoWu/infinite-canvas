@@ -1,9 +1,9 @@
 import axios from "axios";
-import type { ModelListFormat } from "@infinite-canvas/shared/channels";
+import { generationOptionsSchema, type ListedModel, type ModelListFormat } from "@infinite-canvas/shared/channels";
 import { ModelExecutionError } from "@infinite-canvas/shared/model-http";
 import { buildModelApiUrl } from "./script.js";
 
-export async function fetchChannelModels(baseUrl: string, apiKey: string, format: ModelListFormat, mapUrl: (url: string) => string, signal?: AbortSignal): Promise<string[]> {
+export async function fetchChannelModels(baseUrl: string, apiKey: string, format: ModelListFormat, mapUrl: (url: string) => string, signal?: AbortSignal): Promise<ListedModel[]> {
     const base = baseUrl.replace(/\/+$/, "");
     const root = /\/v1(?:beta)?$/i.test(base) ? base : `${base}/v1beta`;
     const endpoint = format === "gemini" ? `${root}/models` : buildModelApiUrl(baseUrl, "/models");
@@ -14,8 +14,17 @@ export async function fetchChannelModels(baseUrl: string, apiKey: string, format
             signal,
         });
         if (response.data.error) throw new axios.AxiosError("Model list failed", undefined, response.config, response.request, response);
-        const names = format === "gemini" ? (response.data.models || []).map((item: { name?: string }) => item.name?.replace(/^models\//, "")) : (response.data.data || []).map((item: { id?: string }) => item.id);
-        return names.filter((name: string | undefined): name is string => Boolean(name)).sort((a: string, b: string) => a.localeCompare(b));
+        const rows = format === "gemini" ? response.data.models : response.data.data;
+        if (!Array.isArray(rows)) throw new ModelExecutionError("MODEL_LIST_FAILED");
+        const models = new Map<string, ListedModel>();
+        for (const row of rows) {
+            const id = typeof row === "string" ? row : format === "gemini" ? row?.name : row?.id;
+            if (typeof id !== "string" || !id.trim()) continue;
+            const name = format === "gemini" ? id.replace(/^models\//, "") : id;
+            const options = format === "openai" && generationOptionsSchema.safeParse(row?.generation_options);
+            models.set(name, options && options.success ? { name, generationOptions: options.data } : { name });
+        }
+        return [...models.values()].sort((a, b) => a.name.localeCompare(b.name));
     } catch (error) {
         signal?.throwIfAborted();
         if (axios.isCancel(error)) throw error;

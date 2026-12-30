@@ -1,3 +1,4 @@
+import { checkGenerationOptions, modeDirective, requireGenerationConfig } from "@workbench/lib/model-generation-options";
 import { nanoid } from "nanoid";
 
 import { channelWrites, resolveModelRequestConfig, type AiConfig } from "@workbench/stores/use-config-store";
@@ -54,21 +55,30 @@ export function resolveImageRequestParams(size: string, imageScale?: string): { 
 }
 
 export async function requestEdit(config: AiConfig, prompt: string, references: ReferenceImage[], options?: ModelRequestOptions) {
-    return requestGeneration(config, buildImageReferencePromptText(prompt, references), options, references);
+    return requestGeneration(config, prompt, options, references);
 }
 
 export async function requestGeneration(config: AiConfig, prompt: string, options?: ModelRequestOptions, references: ReferenceImage[] = []) {
     await Promise.all([callScriptsReady, channelWrites.flush()]);
-    const requestConfig = resolveModelRequestConfig(config, config.model || config.imageModel);
-    const { size, ratio, resolution } = resolveImageRequestParams(config.size, config.imageScale);
+    const model = config.model || config.imageModel;
+    const requestConfig = resolveModelRequestConfig(config, model);
+    const resolved = requireGenerationConfig({ ...config, model }, "image", prompt, references.length);
+    const { limits } = resolved;
+    // 参考图编号和系统提示词不能挤掉首行模式指令。
+    const header = limits && prompt.trim().match(modeDirective)?.[0];
+    const body = buildImageReferencePromptText(header ? prompt.trim().slice(header.length) : prompt, references);
+    const content = config.systemPrompt ? `${config.systemPrompt}\n\n${body}` : body;
+    const params = limits?.ratios
+        ? { ...resolveImageRequestParams("auto", resolved.imageScale), ratio: resolved.size }
+        : resolveImageRequestParams(resolved.size, resolved.imageScale);
+    if (limits?.resolutions) params.resolution = resolved.imageScale;
+    checkGenerationOptions(resolved, params);
     const result = await models.generateImages({
         call: requestConfig,
-        prompt: config.systemPrompt ? `${config.systemPrompt}\n\n${prompt}` : prompt,
+        prompt: header ? `${header.trim()}\n${content}` : content,
         images: references.map((image) => ({ url: image.url || image.dataUrl, storageKey: image.storageKey })),
         options: {
-            size,
-            ratio,
-            resolution,
+            ...params,
             quality: config.quality,
             count: Math.max(1, Math.min(15, Math.floor(Math.abs(Number(config.count)) || 1))),
             background: config.background,

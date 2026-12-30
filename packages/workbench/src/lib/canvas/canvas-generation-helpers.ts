@@ -62,6 +62,7 @@ export function buildGenerationConfig(config: AiConfig, node: ReadonlyCanvasNode
         size: node?.metadata?.size || (mode === "video" ? config.videoSize : config.size) || defaultConfig.size,
         imageScale: mode === "image" ? resolveNodeImageScale(node?.metadata, config.imageScale) : config.imageScale,
         background: node?.metadata?.background ?? config.background ?? defaultConfig.background,
+        videoSize: node?.metadata?.size || config.videoSize || defaultConfig.videoSize,
         videoSeconds: node?.metadata?.seconds || config.videoSeconds || defaultConfig.videoSeconds,
         vquality: node?.metadata?.vquality || config.vquality || defaultConfig.vquality,
         videoGenerateAudio: node?.metadata?.generateAudio || config.videoGenerateAudio || defaultConfig.videoGenerateAudio,

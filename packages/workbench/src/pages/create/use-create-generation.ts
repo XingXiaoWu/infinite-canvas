@@ -1,3 +1,4 @@
+import { createGenerationConfig, type GenerationConfig } from "@workbench/lib/model-generation-options";
 import { ModelExecutionError, modelAssetUrl, type ModelAsset } from "@infinite-canvas/shared/model-http";
 import { useCallback, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -41,12 +42,12 @@ function applyImageOutcome(log: ImageLog, slotId: string, outcome: ImageOutcome,
     };
 }
 
-function buildVideoConfig(config: AiConfig, model: string): AiConfig {
+function buildVideoConfig(config: GenerationConfig, model: string): AiConfig {
     return {
         ...config, model, videoModel: model,
-        size: normalizeVideoSizeValue(config.size),
-        videoSeconds: normalizeVideoSeconds(config.videoSeconds),
-        vquality: normalizeResolution(config.vquality),
+        size: config.limits?.ratios ? config.size : normalizeVideoSizeValue(config.size),
+        videoSeconds: config.limits?.seconds ? config.videoSeconds : normalizeVideoSeconds(config.videoSeconds),
+        vquality: config.limits?.resolutions ? config.vquality : normalizeResolution(config.vquality),
         videoGenerateAudio: String(boolConfig(config.videoGenerateAudio, true)),
         videoWatermark: String(boolConfig(config.videoWatermark, false)),
         videoMode: config.videoMode === "reference" ? "reference" : "frames",
@@ -164,8 +165,12 @@ export function useCreateGeneration(records: RecordsApi, pageSignal: { current: 
     }
 
     async function generateImage(options: LogOptions) {
-        const activeConfig = { ...config, ...options.overrides };
-        const model = activeConfig.imageModel || activeConfig.model;
+        const activeConfig = createGenerationConfig({ ...config, ...options.overrides }, "image", options.prompt, options.references.length);
+        const model = activeConfig.model;
+        if (activeConfig.limits?.error) {
+            toast.error(activeConfig.limits.error, workbenchMessageOptions.error);
+            return;
+        }
         if (getModelConfigIssue(activeConfig, model)) {
             openConfigDialog(true, "builtin:channels", model);
             return;
@@ -254,14 +259,18 @@ export function useCreateGeneration(records: RecordsApi, pageSignal: { current: 
     }
 
     async function generateVideo(options: LogOptions) {
-        const activeConfig = { ...config, ...options.overrides };
-        const model = activeConfig.videoModel || activeConfig.model;
+        const activeConfig = createGenerationConfig({ ...config, ...options.overrides }, "video", options.prompt, options.references.length);
+        const model = activeConfig.model;
+        if (activeConfig.limits?.error) {
+            toast.error(activeConfig.limits.error, workbenchMessageOptions.error);
+            return;
+        }
         if (getModelConfigIssue(activeConfig, model)) {
             openConfigDialog(true, "builtin:channels", model);
             return;
         }
         if (generating.current) return;
-        const requestConfig = buildVideoConfig({ ...activeConfig, size: activeConfig.videoSize }, model);
+        const requestConfig = buildVideoConfig(activeConfig, model);
         const log = buildVideoLog(options.prompt, model, requestConfig, options.references, options.sessionId);
         options.onLog?.(log);
         generating.current = true;

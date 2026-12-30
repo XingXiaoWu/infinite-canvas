@@ -56,7 +56,7 @@ export function buildImageGenerationMetadata(type: CanvasImageGenerationType, co
         imageEditMode,
         model: config.model,
         size: config.size,
-        imageScale: inferMediaScale(config.size || "auto", config.imageScale),
+        imageScale: config.imageScale || inferMediaScale(config.size || "auto"),
         quality: config.quality,
         ...(config.background ? { background: config.background } : {}),
         count,

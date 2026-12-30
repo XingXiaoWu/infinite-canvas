@@ -130,7 +130,7 @@ export function buildImageLog(prompt: string, model: string, config: AiConfig, r
             imageModel: config.imageModel,
             quality: config.quality,
             size: config.size,
-            imageScale: inferMediaScale(config.size || "auto", config.imageScale),
+            imageScale: config.imageScale || inferMediaScale(config.size || "auto"),
             count: config.count,
             background: config.background ?? "",
         },
