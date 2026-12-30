@@ -21,7 +21,7 @@ export async function requestVideoGeneration(config: AiConfig, prompt: string, r
 // 每笔任务的随机标识参与摘要，待查记录不保存渠道凭据。
 export function videoChannelFingerprint(config: AiConfig, model: string, token: string) {
     const target = findGroupModel(config, model);
-    if (!target?.model) throw new ModelExecutionError("MODEL_VIDEO_CONNECTION_CHANGED");
+    if (!target?.model) throw new ModelExecutionError("MODEL_VIDEO_CONNECTION_CHANGED", "找不到视频任务对应的模型或渠道分组，请检查渠道设置。");
     return modelConnectionFingerprint(token, target.channel, target.group);
 }
 

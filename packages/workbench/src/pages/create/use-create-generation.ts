@@ -191,9 +191,17 @@ export function useCreateGeneration(records: RecordsApi, pageSignal: { current: 
 
     async function pollVideoLog(log: VideoLog, justSubmitted = false, immediate?: VideoGenerationResult) {
         const signal = pageSignal.current.signal;
-        if ((!immediate && (signal.aborted || !(log.taskId && models.tasks || log.task))) || activeVideoLogs.current.has(log.id) || savingVideoResults.has(log.id)) return false;
-        if (hasUnverifiedVideoTask(log)) return false;
+        if (!immediate && signal.aborted) return false;
+        if (activeVideoLogs.current.has(log.id) || savingVideoResults.has(log.id)) {
+            if (log.error) toast.info("正在获取原任务结果，请稍候。");
+            return false;
+        }
+        if (!immediate && (hasUnverifiedVideoTask(log) || !(log.taskId ? models.tasks : log.task?.id))) {
+            toast.error("缺少可核实的原任务信息，请到提交时的渠道查看结果。", workbenchMessageOptions.error);
+            return false;
+        }
         activeVideoLogs.current.add(log.id);
+        if (log.error) records.update(log.id, (current) => current.kind === "video" && current.status === "pending" ? { ...current, error: undefined } : current);
         startSession(log.sessionId || "");
         let received = false;
         try {
@@ -375,7 +383,8 @@ export function useCreateGeneration(records: RecordsApi, pageSignal: { current: 
             return;
         }
         if (log.kind === "audio") return;
-        if (!(log.taskId && models.tasks || log.task)) return;
+        // Web 已暂停的任务由「查询原任务」立即续查，避免后台轮询占用手动查询。
+        if ((!models.tasks && log.error) || !(log.taskId && models.tasks || log.task)) return;
         void pollVideoLog(log);
     }
 
