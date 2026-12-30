@@ -6,8 +6,25 @@ import type { AgentModelSettings } from "./model-execution.js";
 
 export type ModelListFormat = "openai" | "gemini";
 
-export type ChannelModel = {
-    name: string;
+const optionId = z.string().trim().min(1);
+export const generationOptionsSchema = z.object({
+    type: z.enum(["image", "video"]),
+    modes: z.array(z.object({
+        id: optionId,
+        resolutions: z.array(optionId).optional(),
+        default_resolution: optionId.optional(),
+        aspect_ratios: z.array(optionId).optional(),
+        durations: z.record(z.array(z.number().int().positive())).optional(),
+    })).min(1),
+});
+export type ModelGenerationOptions = z.infer<typeof generationOptionsSchema>;
+export const listedModelsSchema = z.array(z.union([
+    z.string().transform((name) => ({ name })),
+    z.object({ name: z.string().min(1), generationOptions: generationOptionsSchema.optional() }),
+]));
+export type ListedModel = { name: string; generationOptions?: ModelGenerationOptions };
+
+export type ChannelModel = ListedModel & {
     capability: ModelCapability;
     /**
      * 新增模型时按名称和用途预选脚本；用户可以重新选择。
@@ -70,7 +87,7 @@ export const channelsSchema = z.array(z.object({
     groups: z.array(z.object({
         id: z.string(), name: z.string(), apiKey: z.string(), hasApiKey: z.boolean().optional(),
         models: z.array(z.object({
-            name: z.string(), capability: z.enum(modelCapabilities), scriptId: z.string().optional(),
+            name: z.string(), generationOptions: generationOptionsSchema.optional(), capability: z.enum(modelCapabilities), scriptId: z.string().optional(),
             agentSettings: z.object({ contextWindow: z.number().optional(), reasoningEffort: z.enum(["auto", "low", "medium", "high", "xhigh"]).optional(), autoCompact: z.boolean().optional() }).optional(),
         })),
     })),

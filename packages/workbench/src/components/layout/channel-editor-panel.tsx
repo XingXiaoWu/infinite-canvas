@@ -1,5 +1,5 @@
 import { usePluginStore } from "@workbench/stores/use-plugin-store";
-import type { ChannelModel, ModelChannel, ModelGroup, ModelListFormat } from "@infinite-canvas/shared/channels";
+import type { ListedModel, ChannelModel, ModelChannel, ModelGroup, ModelListFormat } from "@infinite-canvas/shared/channels";
 import { ModelExecutionError, modelErrorMessages } from "@infinite-canvas/shared/model-http";
 import { StorageError } from "@infinite-canvas/shared/storage-data";
 import { modelCapabilityLabels } from "@workbench/constant/labels";
@@ -36,7 +36,7 @@ export function ChannelEditorPanel({ channel, groupId, onChange, newChannel, spo
     const [manual, setManual] = useState("");
     const [listFormat, setListFormat] = useState<ModelListFormat>("openai");
     const [loading, setLoading] = useState(false);
-    const [fetched, setFetched] = useState<FetchedModelList | null>(null);
+    const [fetched, setFetched] = useState<(FetchedModelList & { entries: Map<string, ListedModel> }) | null>(null);
     const request = useRef<AbortController | null>(null);
     const [callTarget, setCallTarget] = useState<{ model: ChannelModel; trigger: HTMLButtonElement } | null>(null);
     const group = channel.groups.find((item) => item.id === groupId);
@@ -49,7 +49,7 @@ export function ChannelEditorPanel({ channel, groupId, onChange, newChannel, spo
         setFetched(null);
         setLoading(false);
         return () => request.current?.abort();
-    }, [channel.baseUrl]);
+    }, [channel.id, channel.baseUrl, groupId]);
 
     const fetchButton = useRef<HTMLButtonElement>(null);
     const autoFetch = useConfigStore((state) => state.autoFetchGroupId === groupId);
@@ -79,9 +79,20 @@ export function ChannelEditorPanel({ channel, groupId, onChange, newChannel, spo
         patchGroup({ models: group!.models.filter((model) => !names.has(model.name)) });
         setSelected((current) => new Set([...current].filter((name) => !names.has(name))));
     };
-    const addModels = (names: string[]) => {
-        const current = useConfigStore.getState().config.channels.find((item) => item.id === channel.id)!;
-        onChange({ ...current, groups: current.groups.map((item) => item.id === groupId ? { ...item, models: [...item.models, ...names.filter((name) => !item.models.some((model) => model.name === name)).map(detectChannelModel)] } : item) });
+    const addModels = (names: string[], entries?: Map<string, ListedModel>) => {
+        const current = useConfigStore.getState().config.channels.find((item) => item.id === channel.id);
+        if (!current || current.baseUrl !== channel.baseUrl) return;
+        onChange({ ...current, groups: current.groups.map((item) => {
+            if (item.id !== groupId) return item;
+            const models = entries ? item.models.map((model) => ({ ...model, generationOptions: entries.get(model.name)?.generationOptions })) : [...item.models];
+            for (const name of names) {
+                if (item.models.some((model) => model.name === name)) continue;
+                const generationOptions = entries?.get(name)?.generationOptions;
+                const capability = generationOptions?.type;
+                models.push(capability ? { name, generationOptions, capability, scriptId: defaultCallScriptId(name, capability) } : detectChannelModel(name));
+            }
+            return { ...item, models };
+        }) });
         setSearch("");
     };
     const addManual = () => {
@@ -100,14 +111,17 @@ export function ChannelEditorPanel({ channel, groupId, onChange, newChannel, spo
         setLoading(true);
         try {
             await channelWrites.flush();
-            const models = [...new Set(await channels.listModels(channel, group!, listFormat, controller.signal))];
+            const rows = await channels.listModels(channel, group!, listFormat, controller.signal);
             if (controller.signal.aborted) return;
+            const entries = new Map(rows.map((row) => [row.name, row]));
+            const models = [...entries.keys()];
+            // 选择框只控制新增项，已配置模型在拉取成功时立即刷新（包括清除）。
+            addModels(models.length <= 5 ? models : [], entries);
             if (!models.length) {
                 toast.info("未获取到可用模型", workbenchMessageOptions.info);
             } else if (models.length > 5) {
-                setFetched({ models, trigger, signal: controller.signal });
+                setFetched({ models, entries, trigger, signal: controller.signal });
             } else {
-                addModels(models);
                 toast.success(`已拉取 ${models.length} 个模型`, workbenchMessageOptions.success);
             }
         } catch (error) {
@@ -215,7 +229,7 @@ export function ChannelEditorPanel({ channel, groupId, onChange, newChannel, spo
                     </div>
                 ) : <div className="py-8 text-center text-sm text-(--channel-secondary)">选择或新增 Key 分组，填写密钥并管理模型。</div>}
             </div>
-            {fetched && group ? <ModelSelectModal group={group} {...fetched} onConfirm={addModels} onClose={() => setFetched(null)} /> : null}
+            {fetched && group ? <ModelSelectModal group={group} {...fetched} onConfirm={(names) => addModels(names, fetched.entries)} onClose={() => setFetched(null)} /> : null}
             {callTarget ? <ModelCallSelectModal {...callTarget} onSelect={updateModel} onClose={() => setCallTarget(null)} /> : null}
         </div>
     );

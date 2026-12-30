@@ -30,7 +30,13 @@ export function ConfigChannels({ signal }: { signal: AbortSignal }) {
         });
     };
     const updateChannel = (channel: ModelChannel) => {
-        const next = { ...channel, groups: channel.groups.map((group) => ({ ...group, models: normalizeChannelModels(group.models) })) };
+        const previous = useConfigStore.getState().config.channels.find((item) => item.id === channel.id);
+        const next = { ...channel, groups: channel.groups.map((group) => {
+            const saved = previous?.groups.find((item) => item.id === group.id);
+            const changed = channel.baseUrl !== previous?.baseUrl || group.apiKey !== saved?.apiKey;
+            const models = normalizeChannelModels(group.models);
+            return { ...group, models: changed ? models.map((model) => ({ ...model, generationOptions: undefined })) : models };
+        }) };
         saveChannels(useConfigStore.getState().config.channels.map((item) => item.id === channel.id ? next : item));
     };
     const addChannel = () => {
