@@ -199,7 +199,7 @@ export function useNodeGeneration(session: CanvasSession, { setDialogNodeId, cap
             const current = session.getSnapshot().nodes.find((node) => node.id === binding.nodeId);
             if (!current || !isWebVideoTaskOwner(projectId, current, binding) || !sameWebVideoTask(current.metadata?.webVideoTask, binding) || generationRequestsRef.current.get(binding.nodeId) !== request) throw new PluginError("PLUGIN_INACTIVE", { cause: error });
             const failed = isVideoTaskFailed(error);
-            const errorDetails = generationErrorMessage(failed ? new ModelExecutionError("MODEL_TASK_FAILED") : error);
+            const errorDetails = generationErrorMessage(error);
             recordNodeErrorDebug({
                 projectId,
                 nodeId: binding.nodeId,

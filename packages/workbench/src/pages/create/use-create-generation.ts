@@ -208,7 +208,11 @@ export function useCreateGeneration(records: RecordsApi, pageSignal: { current: 
             } catch (error) {
                 if (signal.aborted && !received) return false;
                 const pending = Boolean(log.task && !isVideoTaskFailed(error)) || Boolean(log.taskId && (received || isLocalVideoPending(error)));
-                const detail = error instanceof ModelExecutionError ? error.message : "视频暂未完成，已保留原任务。请点击“查询原任务”继续查询，不要重新提交。";
+                const detail = received
+                    ? "视频已生成，但下载或保存失败。" + (pending ? "请点击“查询原任务”重新获取，不要重新提交。" : "请到原渠道查看结果。")
+                    : error instanceof ModelExecutionError ? error.message
+                    : pending ? "视频查询中断。请稍后点击“查询原任务”继续查询，不要重新提交。"
+                    : "无法确认视频生成结果，请到原渠道核对任务状态。";
                 delivery = makeVideoDelivery(log, pending ? { status: "waiting", error: detail } : { status: "failed", error: detail });
             }
             const persisted = await deliverVideo(log, delivery);
@@ -279,7 +283,7 @@ export function useCreateGeneration(records: RecordsApi, pageSignal: { current: 
             } catch (error) {
                 if (signal?.aborted) return;
                 const pending = models.tasks && isLocalVideoPending(error);
-                const detail = error instanceof ModelExecutionError ? error.message : "视频暂未完成，已保留原任务。请点击“查询原任务”继续查询，不要重新提交。";
+                const detail = error instanceof ModelExecutionError ? error.message : "视频提交结果未确认，请先到原渠道核对任务，避免重复提交。";
                 await deliverVideo(log, makeVideoDelivery(log, pending ? { status: "waiting", error: detail } : { status: "failed", error: detail }));
                 toast.error(detail, workbenchMessageOptions.error);
                 return;

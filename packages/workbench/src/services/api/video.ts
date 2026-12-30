@@ -32,17 +32,13 @@ export async function waitForVideoGenerationTask(config: AiConfig | (() => Promi
         options?.signal?.throwIfAborted();
         const state = await pollVideoGenerationTask(current, task, options);
         if (state.status === "completed") return state.result;
-        if (state.status === "failed") {
-            const error = new Error(state.error);
-            error.name = "VideoTaskFailed";
-            throw error;
-        }
+        if (state.status === "failed") throw new ModelExecutionError("MODEL_TASK_FAILED", state.error || "视频生成失败，渠道未返回具体原因。");
     }
-    throw new Error("视频暂未完成，可点击“查询原任务”继续查询；不要重新提交。");
+    throw new ModelExecutionError("MODEL_TASK_PAUSED", "视频自动查询已超时，任务可能仍在排队或生成。请稍后查询原任务，不要重新提交。");
 }
 
 export function isVideoTaskFailed(error: unknown) {
-    return error instanceof Error && error.name === "VideoTaskFailed";
+    return error instanceof ModelExecutionError && error.code === "MODEL_TASK_FAILED";
 }
 
 export function isLocalVideoPending(error: unknown) {
