@@ -24,7 +24,7 @@ export function runtimeOptionsFromLog(log: CreateLog): RuntimeOptions {
         const size = log.config.size || "auto";
         const patch: RuntimeOptions = {
             size,
-            imageScale: inferMediaScale(size, log.config.imageScale),
+            imageScale: log.config.imageScale || inferMediaScale(size),
         };
         if (log.config.quality) patch.quality = log.config.quality;
         if (log.config.count) patch.count = log.config.count;

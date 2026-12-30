@@ -1,3 +1,4 @@
+import type { GenerationConfig } from "@workbench/lib/model-generation-options";
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { Settings2 } from "lucide-react";
@@ -9,7 +10,7 @@ import { useThemeStore } from "@workbench/stores/use-theme-store";
 import type { AiConfig } from "@workbench/stores/use-config-store";
 
 type CanvasVideoSettingsPopoverProps = {
-    config: AiConfig;
+    config: GenerationConfig;
     onConfigChange: (key: keyof AiConfig, value: string) => void;
     buttonClassName?: string;
     placement?: "topLeft" | "top" | "topRight" | "bottomLeft" | "bottom" | "bottomRight";
@@ -51,7 +52,7 @@ export function CanvasVideoSettingsPopover({ config, onConfigChange, buttonClass
                 <Button type="button" size="sm" variant="ghost" aria-expanded={open} className={buttonClassName || "h-8 max-w-[220px] justify-start rounded-full px-2.5"} style={{ background: theme.node.fill, color: theme.node.text }} onClick={() => setOpen((current) => !current)}>
                     <Settings2 className="size-3.5" />
                     <span className="truncate">
-                        {videoResolutionLabel(config.vquality)} · {videoSizeLabel(config.videoSize)} · {videoSecondsLabel(config.videoSeconds)} · {videoModeLabel(config.videoMode)}
+                        {config.limits?.error ? "调整参数" : <>{videoResolutionLabel(config.vquality)} · {videoSizeLabel(config.videoSize)} · {videoSecondsLabel(config.videoSeconds)} · {videoModeLabel(config.videoMode)}</>}
                     </span>
                 </Button>
             </span>
@@ -72,7 +73,7 @@ function VideoSettingsPortal({
     panelRef: RefObject<HTMLDivElement | null>;
     placement: CanvasVideoSettingsPopoverProps["placement"];
     theme: (typeof canvasThemes)[keyof typeof canvasThemes];
-    config: AiConfig;
+    config: GenerationConfig;
     onConfigChange: (key: keyof AiConfig, value: string) => void;
 }) {
     const width = 356;

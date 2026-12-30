@@ -1,3 +1,4 @@
+import type { GenerationConfig } from "@workbench/lib/model-generation-options";
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { Settings2 } from "lucide-react";
@@ -9,7 +10,7 @@ import { useThemeStore } from "@workbench/stores/use-theme-store";
 import type { AiConfig } from "@workbench/stores/use-config-store";
 
 type CanvasImageSettingsPopoverProps = {
-    config: AiConfig;
+    config: GenerationConfig;
     onConfigChange: (key: keyof AiConfig, value: string) => void;
     onConfigPatch?: (patch: Partial<Record<"quality" | "size" | "imageScale" | "count" | "background", string>>) => void;
     onMissingConfig?: () => void;
@@ -66,7 +67,7 @@ export function CanvasImageSettingsPopover({ config, onConfigChange, onConfigPat
                 <Button type="button" size="sm" variant="ghost" aria-expanded={open} className={buttonClassName || "h-8 max-w-[180px] justify-start rounded-full px-2.5"} style={{ background: theme.node.fill, color: theme.node.text }} onClick={() => updateOpen(!open)}>
                     <Settings2 className="size-3.5" />
                     <span className="truncate">
-                        {imageQualityLabel(quality)} · {imageSizeLabel(activeSize, config.imageScale)}{fixedRatio ? "" : ` · ${count} 张`}
+                        {config.limits?.error ? "调整参数" : <>{imageQualityLabel(quality)} · {imageSizeLabel(activeSize, config.imageScale)}{fixedRatio ? "" : ` · ${count} 张`}</>}
                     </span>
                 </Button>
             </span>
@@ -89,7 +90,7 @@ function ImageSettingsPortal({
     panelRef: RefObject<HTMLDivElement | null>;
     placement: CanvasImageSettingsPopoverProps["placement"];
     theme: (typeof canvasThemes)[keyof typeof canvasThemes];
-    config: AiConfig;
+    config: GenerationConfig;
     fixedRatio?: string;
     onConfigChange: (key: keyof AiConfig, value: string) => void;
     onConfigPatch?: CanvasImageSettingsPopoverProps["onConfigPatch"];

@@ -7,7 +7,7 @@ import { FadeContent, OptionHighlightGroup, OptionHighlightItem } from "@workben
 import { normalizeGenerationOptions, visibleOptions } from "@workbench/lib/generation-options";
 import { clampVideoSeconds, computeVideoSize, inferVideoRatio, parseAspectRatio, parseVideoResolution, readVideoDimensions, VIDEO_SECONDS_MAX, VIDEO_SECONDS_MIN, videoRatioOptions } from "@workbench/lib/media-size";
 import { ArrowLeftRight } from "lucide-react";
-import { type AiConfig } from "@workbench/stores/use-config-store";
+import { selectVideoSeconds, type GenerationConfig } from "@workbench/lib/model-generation-options";
 
 const videoModeOptions = [
     { value: "frames", label: "首尾帧模式" },
@@ -24,7 +24,7 @@ export const videoSizeOptions = videoRatioOptions.map((item) => ({ value: item.v
 export const videoSecondsRange = { min: VIDEO_SECONDS_MIN, max: VIDEO_SECONDS_MAX };
 
 type VideoSettingsPanelProps = {
-    config: AiConfig;
+    config: GenerationConfig;
     onConfigChange: (key: "vquality" | "videoSize" | "videoSeconds" | "videoGenerateAudio" | "videoWatermark" | "videoMode", value: string) => void;
     theme: CanvasTheme;
     showTitle?: boolean;
@@ -32,28 +32,33 @@ type VideoSettingsPanelProps = {
 };
 
 export function VideoSettingsPanel({ config, onConfigChange, theme, showTitle = true, className = "w-[320px] space-y-4 rounded-2xl px-1 py-0.5" }: VideoSettingsPanelProps) {
-    const seconds = Number(clampVideoSeconds(config.videoSeconds || "6"));
+    const { limits } = config;
+    const seconds = Number(limits?.seconds ? config.videoSeconds : clampVideoSeconds(config.videoSeconds || "6"));
     const videoMode = normalizeVideoModeValue(config.videoMode);
-    const resolution = parseVideoResolution(config.vquality);
+    const resolution = limits?.resolutions ? config.vquality : parseVideoResolution(config.vquality);
     const selectedRatio = inferVideoRatio(config.videoSize || "auto");
     const dimensions = readVideoDimensions(config.videoSize || "auto", resolution, selectedRatio);
     const options = normalizeGenerationOptions(config.generationOptions);
-    const resolutionList = visibleOptions(options.videoResolution.filter((option) => option.enabled), resolution);
+    const resolutionList = limits?.resolutions?.map((value) => ({ value, label: value })) ?? visibleOptions(options.videoResolution.filter((option) => option.enabled), resolution);
     const ratioEntries = options.videoRatio.map((option) => ({ ...option, ...(parseAspectRatio(option.value) ?? { width: 0, height: 0 }) }));
-    const ratioList = visibleOptions(ratioEntries.filter((option) => option.enabled), selectedRatio)
+    const ratioList = (limits?.ratios?.map((value) => ({ value })) ?? visibleOptions(ratioEntries.filter((option) => option.enabled), selectedRatio))
         .map((option) => ({ ...option, ...(parseAspectRatio(option.value) ?? { width: 0, height: 0 }) }));
     const applySize = (nextResolution: string, ratio: string) => {
         onConfigChange("vquality", nextResolution);
-        onConfigChange("videoSize", computeVideoSize(nextResolution, ratio));
+        onConfigChange("videoSize", limits?.ratios ? ratio : computeVideoSize(nextResolution, ratio));
     };
     const selectResolution = (nextResolution: string) => {
-        if (selectedRatio === "auto") onConfigChange("vquality", nextResolution);
+        if (limits?.ratios || selectedRatio === "auto") onConfigChange("vquality", nextResolution);
         else applySize(nextResolution, selectedRatio);
+        if (limits?.durations && nextResolution !== resolution) {
+            onConfigChange("videoSeconds", selectVideoSeconds(config.videoSeconds, limits.durations[nextResolution]));
+        }
     };
 
     return (
         <FadeContent y={4} duration={0.18} className={className} style={{ color: theme.node.text }} onMouseDown={(event) => event.stopPropagation()}>
             {showTitle ? <div className="text-lg font-semibold">视频设置</div> : null}
+            {limits?.error ? <div role="alert" className="text-sm">{limits.error}</div> : <>
             <SettingGroup title="清晰度" color={theme.node.muted}>
                 <OptionHighlightGroup className="grid grid-cols-4 gap-1">
                     {resolutionList.map((item) => (
@@ -61,16 +66,16 @@ export function VideoSettingsPanel({ config, onConfigChange, theme, showTitle = 
                             {item.label}
                         </OptionPill>
                     ))}
-                    <ResolutionInput value={resolution} theme={theme} onChange={selectResolution} />
+                    {!limits?.resolutions && <ResolutionInput value={resolution} theme={theme} onChange={selectResolution} />}
                 </OptionHighlightGroup>
             </SettingGroup>
-            <SettingGroup title="尺寸" color={theme.node.muted}>
+            {!limits?.resolutions && !limits?.ratios && <SettingGroup title="尺寸" color={theme.node.muted}>
                 <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2.5">
                     <DimensionInput prefix="W" value={dimensions.width} disabled={selectedRatio === "auto"} theme={theme} onChange={(value) => updateDimension("width", value, dimensions, onConfigChange)} />
                     <ArrowLeftRight className="size-4 opacity-45" aria-hidden="true" />
                     <DimensionInput prefix="H" value={dimensions.height} disabled={selectedRatio === "auto"} theme={theme} onChange={(value) => updateDimension("height", value, dimensions, onConfigChange)} />
                 </div>
-            </SettingGroup>
+            </SettingGroup>}
             <SettingGroup title="比例" color={theme.node.muted}>
                 <OptionHighlightGroup className="grid grid-cols-4 gap-1">
                     {ratioList.map((item) => (
@@ -90,12 +95,15 @@ export function VideoSettingsPanel({ config, onConfigChange, theme, showTitle = 
                 </OptionHighlightGroup>
             </SettingGroup>
             <SettingGroup title="秒数" color={theme.node.muted}>
-                <div className="flex items-center gap-3" onMouseDown={(event) => event.stopPropagation()}>
+                {limits?.seconds ? <OptionHighlightGroup className="grid grid-cols-4 gap-1">
+                    {limits.seconds.map((value) => <OptionPill key={value} value={String(value)} selected={seconds === value} onClick={() => onConfigChange("videoSeconds", String(value))}>{value} 秒</OptionPill>)}
+                </OptionHighlightGroup> : <div className="flex items-center gap-3" onMouseDown={(event) => event.stopPropagation()}>
                     <DurationSlider seconds={seconds} theme={theme} onChange={(value) => onConfigChange("videoSeconds", String(value))} />
                     <SecondsInput value={seconds} theme={theme} onCommit={(value) => onConfigChange("videoSeconds", String(value))} />
                     <span className="shrink-0 text-sm" style={{ color: theme.node.muted }}>s</span>
-                </div>
+                </div>}
             </SettingGroup>
+            </>}
             <SettingGroup title="模式" color={theme.node.muted}>
                 <OptionHighlightGroup className="grid grid-cols-2 gap-1">
                     {videoModeOptions.map((item) => (
@@ -110,7 +118,7 @@ export function VideoSettingsPanel({ config, onConfigChange, theme, showTitle = 
 }
 
 export function videoResolutionLabel(value: string) {
-    return `${parseVideoResolution(value)}p`;
+    return value && !/^(?:auto|low|medium|high|\d+p?)$/i.test(value) ? value : `${parseVideoResolution(value)}p`;
 }
 
 export function videoSizeLabel(value: string) {

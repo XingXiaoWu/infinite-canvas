@@ -7,7 +7,7 @@ import { FadeContent, OptionHighlightGroup, OptionHighlightItem } from "@workben
 import { normalizeGenerationOptions, visibleOptions } from "@workbench/lib/generation-options";
 import { computeMediaSize, inferMediaRatio, inferMediaScale, mediaRatioOptions, mediaScaleOptions, parseAspectRatio, parsePixelSize, readMediaDimensions } from "@workbench/lib/media-size";
 import { ArrowLeftRight } from "lucide-react";
-import type { AiConfig } from "@workbench/stores/use-config-store";
+import type { GenerationConfig } from "@workbench/lib/model-generation-options";
 
 export const imageQualityOptions = [
     { value: "auto", label: "自动" },
@@ -25,7 +25,7 @@ export const imageScaleOptions = mediaScaleOptions.map((value) => ({ value, labe
 type ImageSettingKey = "quality" | "size" | "imageScale" | "count" | "background";
 
 type ImageSettingsPanelProps = {
-    config: AiConfig;
+    config: GenerationConfig;
     onConfigChange: (key: ImageSettingKey, value: string) => void;
     onConfigPatch?: (patch: Partial<Record<ImageSettingKey, string>>) => void;
     theme: CanvasTheme;
@@ -41,16 +41,17 @@ export function ImageSettingsPanel({ config, onConfigChange, onConfigPatch, them
     const count = Math.max(1, Math.floor(Math.abs(Number(config.count)) || 1));
     const activeSize = config.size || "auto";
     const transparentBackground = config.background === "transparent";
-    const selectedScale = inferMediaScale(activeSize, config.imageScale);
+    const { limits } = config;
+    const selectedScale = limits?.resolutions ? config.imageScale! : inferMediaScale(activeSize, config.imageScale);
     const selectedRatio = fixedRatio ?? inferMediaRatio(activeSize);
     const hasExplicitPixels = Boolean(parsePixelSize(activeSize));
     const autoDimensions = !hasExplicitPixels && selectedScale === "auto";
     const dimensions = readMediaDimensions(activeSize, selectedScale, selectedRatio);
     const options = normalizeGenerationOptions(config.generationOptions);
     const qualityList = visibleOptions(options.quality.filter((option) => option.enabled), quality);
-    const scaleList = visibleOptions(options.imageScale.filter((option) => option.enabled), selectedScale);
+    const scaleList = limits?.resolutions?.map((value) => ({ value, label: value })) ?? visibleOptions(options.imageScale.filter((option) => option.enabled), selectedScale);
     const ratioEntries = options.imageRatio.map((option) => ({ ...option, ...(parseAspectRatio(option.value) ?? { width: 0, height: 0 }) }));
-    const ratioList = visibleOptions(ratioEntries.filter((option) => option.enabled), selectedRatio)
+    const ratioList = (limits?.ratios?.map((value) => ({ value })) ?? visibleOptions(ratioEntries.filter((option) => option.enabled), selectedRatio))
         .map((option) => ({ ...option, ...(parseAspectRatio(option.value) ?? { width: 0, height: 0 }) }));
     const countList = visibleOptions(options.imageCount.filter((option) => option.enabled), String(count))
         .map((option) => option.label === option.value ? { ...option, label: `${option.value} 张` } : option)
@@ -64,14 +65,14 @@ export function ImageSettingsPanel({ config, onConfigChange, onConfigPatch, them
             if (value !== undefined) onConfigChange(key as ImageSettingKey, value);
         }
     };
-    const applySize = (scale: string, ratio: string) => applyPatch({ imageScale: scale, size: computeMediaSize(scale, ratio) });
+    const applySize = (scale: string, ratio: string) => applyPatch({ imageScale: scale, size: limits?.ratios ? ratio : computeMediaSize(scale, ratio) });
     const selectScale = (scale: string) => {
         if (fixedRatio) {
             applySize(scale, fixedRatio);
             return;
         }
         if (scale === "auto" && selectedScale === "auto") return;
-        const nextScale = scale === selectedScale ? "auto" : scale;
+        const nextScale = !limits?.resolutions && scale === selectedScale ? "auto" : scale;
         applySize(nextScale, selectedRatio);
     };
     const selectRatio = (ratio: string) => applySize(selectedScale, ratio);
@@ -92,6 +93,7 @@ export function ImageSettingsPanel({ config, onConfigChange, onConfigPatch, them
         applyPatch({ size: nextSize, imageScale: inferMediaScale(nextSize) });
     };
 
+    if (limits?.error) return <div role="alert" className="text-sm" style={{ color: theme.node.text }}>{limits.error}</div>;
     return (
         <FadeContent
             y={4}
@@ -115,7 +117,7 @@ export function ImageSettingsPanel({ config, onConfigChange, onConfigPatch, them
                     ))}
                 </OptionHighlightGroup>
             </div>
-            {fixedRatio ? null : <div className="space-y-2.5">
+            {fixedRatio || limits?.resolutions || limits?.ratios ? null : <div className="space-y-2.5">
                     <div className="flex items-center justify-between gap-3">
                         <SettingTitle color={theme.node.muted}>尺寸</SettingTitle>
                         <div className="flex items-center gap-2">
@@ -198,7 +200,7 @@ export function imageQualityLabel(value: string) {
 }
 
 export function imageSizeLabel(size: string, storedScale?: string) {
-    const scale = inferMediaScale(size, storedScale);
+    const scale = storedScale || inferMediaScale(size);
     const ratio = inferMediaRatio(size);
     const scaleText = scale === "auto" ? "" : scale.toUpperCase();
     if (ratio === "auto" || !size || size === "auto") {

@@ -1,3 +1,4 @@
+import { checkGenerationOptions, generationConfig, resolveVideoMode } from "@workbench/lib/model-generation-options";
 import { nanoid } from "nanoid";
 import { modelAssetUrl, type ModelAsset, ModelExecutionError } from "@infinite-canvas/shared/model-http";
 import { modelConnectionFingerprint } from "@infinite-canvas/shared/channels";
@@ -49,13 +50,23 @@ export async function createVideoGenerationTask(config: AiConfig, prompt: string
     await Promise.all([callScriptsReady, channelWrites.flush()]);
     const model = config.model || config.videoModel;
     const requestConfig = resolveModelRequestConfig(config, model);
-    const ratio = inferVideoRatio(config.size);
+    const resolved = generationConfig({ ...config, model }, "video", prompt, references.length, (options?.videos?.length ?? 0) + (options?.audios?.length ?? 0));
+    const ratio = inferVideoRatio(resolved.size);
+    const params = {
+        seconds: resolved.limits?.seconds ? resolved.videoSeconds : clampVideoSeconds(resolved.videoSeconds),
+        size: normalizeVideoSize(resolved.size, resolved.vquality),
+        resolution: resolved.limits?.resolutions ? resolved.vquality : normalizeVideoResolution(resolved.vquality),
+        ratio: resolved.limits?.ratios ? resolved.size : ratio === "auto" ? "16:9" : ratio,
+        generateAudio: boolConfig(config.videoGenerateAudio, true), watermark: boolConfig(config.videoWatermark, false),
+        mode: resolveVideoMode(config.videoMode, references.length),
+    };
+    checkGenerationOptions(resolved, params);
     const result = await models.createVideoTask({
         call: requestConfig, prompt,
         images: references.map((image) => ({ url: image.url || image.dataUrl, storageKey: image.storageKey })),
         videos: options?.videos?.map((video) => ({ url: video.url, storageKey: video.storageKey })),
         audios: options?.audios?.map((audio) => ({ url: audio.url, storageKey: audio.storageKey })),
-        options: { seconds: clampVideoSeconds(config.videoSeconds), size: normalizeVideoSize(config.size, config.vquality), resolution: normalizeVideoResolution(config.vquality), ratio: ratio === "auto" ? "16:9" : ratio, generateAudio: boolConfig(config.videoGenerateAudio, true), watermark: boolConfig(config.videoWatermark, false), mode: resolveVideoMode(config.videoMode, references.length) },
+        options: params,
     }, options);
     const identity = { model: encodeGroupModel(requestConfig.groupId, requestConfig.model), scriptId: requestConfig.scriptId, script: requestConfig.script };
     return "id" in result ? { ...identity, id: result.id } : { ...identity, id: nanoid(), result: result.result };
@@ -95,11 +106,6 @@ export async function resolveGeneratedVideo(result: VideoGenerationResult, signa
         }
     }
     throw new Error("视频接口没有返回可播放的视频");
-}
-
-function resolveVideoMode(mode: string | undefined, imageCount: number): "frames" | "reference" {
-    if (mode === "reference" || imageCount > 2) return "reference";
-    return "frames";
 }
 
 function normalizeVideoSize(value: string, resolution?: string) {
