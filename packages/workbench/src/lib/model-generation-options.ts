@@ -50,6 +50,9 @@ export function generationConfig(config: GenerationConfig, kind: MediaKind, prom
     if (!mode || id === "frames" || !video && id !== "text" && id !== "reference") return blocked(`该模型不支持 ${id} 模式，请更换模型、模式或参考素材。`);
     if (id === "text" && hasMedia) return blocked("文字模式不能使用参考素材，请移除素材或更换模式。");
     if (id !== "text" && !hasMedia) return blocked("当前模式需要参考素材，请添加素材或切换模式。");
+    if (video && id === "first_frame" && (images !== 1 || otherMedia)) return blocked("首帧模式只能使用一张图片，请调整参考素材。");
+    // 部分模型允许省略尾帧，是否必须有第二张由模型预检决定。
+    if (video && id === "first_last_frame" && (images > 2 || otherMedia)) return blocked("首尾帧模式只能使用图片，最多两张，请调整参考素材。");
     const ratios = mode.aspect_ratios;
     if (fixedRatio && ratios && !ratios.includes(fixedRatio)) return blocked(`该模式不支持节点要求的 ${fixedRatio} 比例，请更换模型。`);
     const durations = video ? mode.durations : undefined;
